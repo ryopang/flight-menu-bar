@@ -17,6 +17,11 @@ struct FlightResult {
     // False when the API only has the published schedule (no revised/actual
     // times and no live status) — the arrival time can't confirm "on time".
     let hasLiveData: Bool
+    // Identity of the specific flight instance picked (its published scheduled
+    // departure). Pass back into fetchFlight as `anchorDepartureUTC` on later
+    // refreshes so a delayed flight doesn't get swapped for a same-numbered
+    // flight on a later leg/day once "closest to now" drifts past it.
+    let scheduledDepartureUTC: Date?
 }
 
 struct FlightPosition {
@@ -172,7 +177,7 @@ struct FlightService {
 
     // MARK: AeroDataBox — fetch flight details
 
-    func fetchFlight(flightNumber: String) async throws -> FlightResult {
+    func fetchFlight(flightNumber: String, anchorDepartureUTC: Date? = nil) async throws -> FlightResult {
         let normalized = flightNumber.trimmingCharacters(in: .whitespaces).uppercased()
         guard !normalized.isEmpty else { throw FlightServiceError.flightNotFound }
 
@@ -199,10 +204,15 @@ struct FlightService {
         let flights = try JSONDecoder().decode([FlightResponse].self, from: data)
         guard !flights.isEmpty else { throw FlightServiceError.flightNotFound }
 
-        let best = pickBestFlight(from: flights)
+        // Same-numbered flight can mean multiple unrelated legs on the same day
+        // (e.g. an inbound leg followed by an outbound leg reusing the number).
+        // Anchor to the instance we're already tracking so a delay doesn't make
+        // "closest to now" drift onto a different leg on a later poll.
+        let best = pickBestFlight(from: flights, near: anchorDepartureUTC ?? Date())
         guard let arrivalDate = resolveDate(from: best.arrival) else {
             throw FlightServiceError.noArrivalTime
         }
+        let bestDepartureUTC = best.departure?.scheduledTime?.utc.flatMap { parseDate($0) }
 
         let arrivalName = best.arrival?.airport?.shortName
             ?? best.arrival?.airport?.name
@@ -240,7 +250,7 @@ struct FlightService {
         var resolvedScheduled = scheduledArrival
         var resolvedStatus    = best.status ?? "Unknown"
         var resolvedTerminal  = best.arrival?.terminal
-        if let live = await fetchAeroAPILive(flightNumber: normalized) {
+        if let live = await fetchAeroAPILive(flightNumber: normalized, near: bestDepartureUTC ?? anchorDepartureUTC ?? Date()) {
             resolvedArrival   = live.arrivalDate
             resolvedScheduled = live.scheduledArrival ?? resolvedScheduled
             resolvedStatus    = live.status
@@ -259,13 +269,14 @@ struct FlightService {
             callSign: best.callSign ?? deriveCallSign(flightNumber: normalized, airlineICAO: best.airline?.icao),
             arrivalIATACode: best.arrival?.airport?.iata,
             arrivalTerminal: resolvedTerminal,
-            hasLiveData: hasLiveData
+            hasLiveData: hasLiveData,
+            scheduledDepartureUTC: bestDepartureUTC
         )
     }
 
     // MARK: AeroAPI — live delay/status overlay (best-effort, never throws)
 
-    private func fetchAeroAPILive(flightNumber: String) async -> AeroAPILive? {
+    private func fetchAeroAPILive(flightNumber: String, near referenceDate: Date) async -> AeroAPILive? {
         guard !Config.aeroAPIKey.isEmpty,
               let encoded = flightNumber.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
               let url = URL(string: "\(Config.aeroAPIBaseURL)/flights/\(encoded)")
@@ -282,12 +293,13 @@ struct FlightService {
         else { return nil }
 
         // AeroAPI returns ~2 weeks of history plus upcoming legs; pick the one
-        // whose scheduled departure is closest to now (same rule as AeroDataBox).
+        // whose scheduled departure is closest to the flight instance AeroDataBox
+        // already resolved, so this overlay can't attach a different leg's
+        // time/status onto the airport names/coordinates from that instance.
         let iso = Self.isoFormatter
-        let now = Date()
         let best = flights.min { a, b in
-            let da = a.scheduledOut.flatMap { iso.date(from: $0) }.map { abs($0.timeIntervalSince(now)) } ?? .infinity
-            let db = b.scheduledOut.flatMap { iso.date(from: $0) }.map { abs($0.timeIntervalSince(now)) } ?? .infinity
+            let da = a.scheduledOut.flatMap { iso.date(from: $0) }.map { abs($0.timeIntervalSince(referenceDate)) } ?? .infinity
+            let db = b.scheduledOut.flatMap { iso.date(from: $0) }.map { abs($0.timeIntervalSince(referenceDate)) } ?? .infinity
             return da < db
         }
         guard let flight = best,
@@ -386,12 +398,30 @@ struct FlightService {
 
     // MARK: Private helpers
 
-    private func pickBestFlight(from flights: [FlightResponse]) -> FlightResponse {
-        let now = Date()
+    private func pickBestFlight(from flights: [FlightResponse], near referenceDate: Date) -> FlightResponse {
+        // A flight number can be reused for an unrelated later leg the same day
+        // (e.g. a delayed morning flight vs. an on-time afternoon one). Once a
+        // flight is running late enough, its scheduled departure can end up
+        // clock-wise *farther* from "now" than that unrelated later flight's
+        // departure — even though the delayed flight is still in the air and
+        // is clearly the one actually relevant. So first check whether any
+        // candidate is actually in progress (best-known departure...arrival
+        // window contains the reference time) and prefer that over pure
+        // clock-distance on the scheduled departure.
+        let windows: [(FlightResponse, Date?, Date?)] = flights.map { f in
+            (f, resolveDate(from: f.departure), resolveDate(from: f.arrival))
+        }
+        if let inProgress = windows.first(where: { _, dep, arr in
+            guard let dep, let arr else { return false }
+            return dep <= referenceDate && referenceDate <= arr
+        }) {
+            return inProgress.0
+        }
+
         let scored: [(FlightResponse, TimeInterval)] = flights.compactMap { f in
             guard let utc = f.departure?.scheduledTime?.utc,
                   let date = parseDate(utc) else { return nil }
-            return (f, abs(date.timeIntervalSince(now)))
+            return (f, abs(date.timeIntervalSince(referenceDate)))
         }
         return scored.min(by: { $0.1 < $1.1 })?.0 ?? flights[0]
     }

@@ -35,6 +35,10 @@ class AppState: ObservableObject {
     @Published private var tick: Int = 0
 
     private var callSign: String = ""
+    // Pins the tracked flight to the specific instance picked when tracking
+    // started, so a delay can't make later polls silently pick up a different,
+    // same-numbered flight on a later leg/day (see FlightService.pickBestFlight).
+    private var trackedDepartureUTC: Date?
     private var displayTimer:       Timer?
     private var pollingTimer:       Timer?
     private var positionTimer:      Timer?
@@ -91,6 +95,7 @@ class AppState: ObservableObject {
             scheduledArrivalDate = result.scheduledArrival
             delayMinutes         = computeDelay(scheduled: result.scheduledArrival, resolved: result.arrivalDate)
             hasLiveData          = result.hasLiveData
+            trackedDepartureUTC  = result.scheduledDepartureUTC
             isTracking           = true
             statusMessage        = "Status: \(friendlyStatus(result.flightStatus))"
 
@@ -130,6 +135,7 @@ class AppState: ObservableObject {
         delayMinutes         = nil
         hasLiveData          = false
         drivingMinutes       = nil
+        trackedDepartureUTC  = nil
         statusMessage        = "Enter a flight number to start tracking"
         NotificationManager.shared.cancelLeaveByNotification()
         NotificationManager.shared.cancelNotification()
@@ -146,11 +152,18 @@ class AppState: ObservableObject {
         retryTask?.cancel()
         retryTask = nil
         do {
-            let result = try await FlightService.shared.fetchFlight(flightNumber: flightNumber)
+            let result = try await FlightService.shared.fetchFlight(
+                flightNumber: flightNumber,
+                anchorDepartureUTC: trackedDepartureUTC
+            )
             arrivalDate          = result.arrivalDate
             arrivalAirport       = result.arrivalAirportName
+            departureAirport     = result.departureAirportName
             flightStatus         = result.flightStatus
+            departureCoordinate  = result.departureCoordinate
+            arrivalCoordinate    = result.arrivalCoordinate
             callSign             = result.callSign ?? callSign
+            arrivalIATACode      = result.arrivalIATACode ?? arrivalIATACode
             arrivalTerminal      = result.arrivalTerminal
             scheduledArrivalDate = result.scheduledArrival
             delayMinutes         = computeDelay(scheduled: result.scheduledArrival, resolved: result.arrivalDate)
