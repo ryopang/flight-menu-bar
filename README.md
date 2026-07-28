@@ -191,6 +191,11 @@ In the app's Tesla setup wizard:
 
 ## Changelog
 
+### v1.6.1 — 2026-07-28
+
+- **Fix: wrong flight shown when a flight number is reused for a later, unrelated leg the same day.** Airlines sometimes reuse a flight number for a second leg later in the day (e.g. `UA1149` flying SFO→EWR in the morning and, separately, EWR→LAS in the afternoon). Once the tracked flight ran late enough, its scheduled departure could end up clock-wise farther from "now" than the unrelated later flight's departure — so the app silently started tracking the wrong flight, showing mismatched airports, arrival time, and drive time. `pickBestFlight` now prefers whichever candidate is actually in progress (its best-known departure→arrival window contains the current time) before falling back to nearest-scheduled-time. The originally resolved flight instance is also pinned for the life of a tracking session so later polls can't drift onto a different leg.
+- **Fix: map and drive-time destination could go stale.** `refreshFlight()` (the 20-minute poll) updated the arrival time and status but never refreshed the departure airport, coordinates, or IATA code — only the initial lookup did. Now refreshed on every poll.
+
 ### v1.6.0 — 2026-07-11
 
 - **UI redesign: arrival time as hero** — the arrival time (e.g. "7:08 PM") is now displayed prominently as a large bold element, with the date shown as a small tertiary label above it. Countdown and on-time status appear together on a compact line below.
