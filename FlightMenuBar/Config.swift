@@ -28,6 +28,17 @@ enum Config {
     static let leaveByLeadMinutesKey  = "settings.leaveByLeadMinutes"
     static let defaultLeaveByLeadMin  = 15   // minutes before leave-by time to notify
 
+    // Fly-by alert (UserDefaults — settings)
+    static let flyByEnabledKey      = "settings.flyByEnabled"
+    static let flyBySoundEnabledKey = "settings.flyBySoundEnabled"
+    static let flyBySizeKey         = "settings.flyBySize"
+    static let flyBySpeedKey        = "settings.flyBySpeed"
+    static let flyByBannerTextKey   = "settings.flyByBannerText"
+
+    static let defaultFlyBySize:  Double = 1.0   // 0.5x – 2.0x
+    static let defaultFlyBySpeed: Double = 9.0   // seconds to cross the screen (4 – 16)
+    static let defaultFlyByBannerText = "Time to pick up 太太🐷 !!"
+
     // Bark push notifications
     static let barkDeviceToken = Secrets.barkDeviceToken
 
@@ -57,5 +68,35 @@ enum Config {
     static var leaveByLeadMinutes: Int {
         let v = UserDefaults.standard.integer(forKey: leaveByLeadMinutesKey)
         return v > 0 ? v : defaultLeaveByLeadMin
+    }
+
+    // Bools default to true (feature is opt-out); UserDefaults has no entry
+    // until the user touches the toggle, so absence must read as "on".
+    static var flyByEnabled: Bool {
+        UserDefaults.standard.object(forKey: flyByEnabledKey) == nil
+            ? true
+            : UserDefaults.standard.bool(forKey: flyByEnabledKey)
+    }
+
+    static var flyBySoundEnabled: Bool {
+        UserDefaults.standard.object(forKey: flyBySoundEnabledKey) == nil
+            ? true
+            : UserDefaults.standard.bool(forKey: flyBySoundEnabledKey)
+    }
+
+    static var flyBySize: Double {
+        let v = UserDefaults.standard.double(forKey: flyBySizeKey)
+        return v > 0 ? v : defaultFlyBySize
+    }
+
+    static var flyBySpeed: Double {
+        let v = UserDefaults.standard.double(forKey: flyBySpeedKey)
+        return v > 0 ? v : defaultFlyBySpeed
+    }
+
+    static var flyByBannerText: String {
+        let v = UserDefaults.standard.string(forKey: flyByBannerTextKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (v?.isEmpty == false) ? v! : defaultFlyByBannerText
     }
 }

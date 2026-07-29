@@ -24,6 +24,11 @@
 		AA0011AB000000000000BBBB /* TeslaProto.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0011AA000000000000BBBB /* TeslaProto.swift */; };
 		AA0012AB000000000000CCCC /* TeslaCommandSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0012AA000000000000CCCC /* TeslaCommandSigner.swift */; };
 		AA0013AB000000000000DDDD /* Config.secret.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0013AA000000000000DDDD /* Config.secret.swift */; };
+		AA0015AB0000000000000015 /* FlyByMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0015AA0000000000000015 /* FlyByMotion.swift */; };
+		AA0016AB0000000000000016 /* FlyBySound.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0016AA0000000000000016 /* FlyBySound.swift */; };
+		AA0017AB0000000000000017 /* FlyByOverlayWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0017AA0000000000000017 /* FlyByOverlayWindow.swift */; };
+		AA0018AB0000000000000018 /* FlyByOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0018AA0000000000000018 /* FlyByOverlayView.swift */; };
+		AA0020AB0000000000000020 /* airplane.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = AA0020AA0000000000000020 /* airplane.mp3 */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -47,6 +52,11 @@
 		AA0012AA000000000000CCCC /* TeslaCommandSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeslaCommandSigner.swift; sourceTree = "<group>"; };
 		AA0013AA000000000000DDDD /* Config.secret.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.secret.swift; sourceTree = "<group>"; };
 		AA0014AA000000000000EEEE /* Config.secret.swift.template */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Config.secret.swift.template"; sourceTree = "<group>"; };
+		AA0015AA0000000000000015 /* FlyByMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlyByMotion.swift; sourceTree = "<group>"; };
+		AA0016AA0000000000000016 /* FlyBySound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlyBySound.swift; sourceTree = "<group>"; };
+		AA0017AA0000000000000017 /* FlyByOverlayWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlyByOverlayWindow.swift; sourceTree = "<group>"; };
+		AA0018AA0000000000000018 /* FlyByOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlyByOverlayView.swift; sourceTree = "<group>"; };
+		AA0020AA0000000000000020 /* airplane.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = "Sounds/airplane.mp3"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -80,6 +90,11 @@
 				AA0006AA00000000000000AA /* Config.swift */,
 				AA0013AA000000000000DDDD /* Config.secret.swift */,
 				AA0014AA000000000000EEEE /* Config.secret.swift.template */,
+				AA0015AA0000000000000015 /* FlyByMotion.swift */,
+				AA0016AA0000000000000016 /* FlyBySound.swift */,
+				AA0017AA0000000000000017 /* FlyByOverlayWindow.swift */,
+				AA0018AA0000000000000018 /* FlyByOverlayView.swift */,
+				AA0020AA0000000000000020 /* airplane.mp3 */,
 				AA0007AA00000000000000AA /* Assets.xcassets */,
 				AA0008AA00000000000000AA /* Info.plist */,
 			);
@@ -171,6 +186,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0007AB00000000000000AB /* Assets.xcassets in Resources */,
+				AA0020AB0000000000000020 /* airplane.mp3 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,6 +211,10 @@
 				AA0012AB000000000000CCCC /* TeslaCommandSigner.swift in Sources */,
 				AA0006AB00000000000000AB /* Config.swift in Sources */,
 				AA0013AB000000000000DDDD /* Config.secret.swift in Sources */,
+				AA0015AB0000000000000015 /* FlyByMotion.swift in Sources */,
+				AA0016AB0000000000000016 /* FlyBySound.swift in Sources */,
+				AA0017AB0000000000000017 /* FlyByOverlayWindow.swift in Sources */,
+				AA0018AB0000000000000018 /* FlyByOverlayView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
