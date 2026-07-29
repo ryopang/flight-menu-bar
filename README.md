@@ -204,8 +204,17 @@ In the app's Tesla setup wizard:
 
 ### v1.7.0 — 2026-07-28
 
-- **Leave-by fly-by alert** — at leave-by time, a United jet flies across the active screen towing a rippling banner, with a synced flyby sound, on a click-through `NSPanel` that floats above every Space and full-screen app. Skipped if the alert would fire more than 10 minutes late (e.g. the Mac was asleep) — the existing Bark push remains the fallback in that case. Respects Reduce Motion (static cross-fade instead of the crossing animation).
-- New Settings controls: on/off toggle, sound toggle, size (0.5×–2.0×), speed (4–16 s crossing), editable banner text, and a Preview button that plays the alert on demand.
+**New feature: Leave-by fly-by alert**
+
+- At leave-by time, a United jet flies across the active screen towing a rippling, dynamically-sized banner, with a synced flyby sound, on a click-through `NSPanel` that floats above every Space and full-screen app. Skipped if the alert would fire more than 10 minutes late (e.g. the Mac was asleep) — the existing Bark push remains the fallback in that case. Respects Reduce Motion (static cross-fade instead of the crossing animation).
+- New Settings controls, reorganized into **Trip** and **Fly-By Alert** sections with a collapsible **Customize** disclosure so the panel stays uncluttered: on/off toggle, sound toggle, size (0.5×–2.0×), speed (4–16 s crossing), an editable banner text field (with an accessibility label), and a **Preview** button — click it again while the plane is flying to stop the preview early.
+- Banner width and font size are derived from the actual banner text, not a fixed size, so short and long messages both fit naturally.
+
+**Fixed: animation stutter on the first fly-by of each launch**
+
+- The plane's first frame stalled ~600–1000ms before settling into a smooth 60fps crossing — traced to three one-time setup costs that were being paid live: creating a fresh `NSPanel` and `NSHostingView` on every trigger (both now created once and reused), and `AVAudioPlayer`'s first-ever playback engaging the audio hardware output route. A `warmUp()` pass now silently pays all three costs ~1s after launch, invisibly, so the first real fly-by is smooth from frame one.
+- The banner's gradient and text are now rendered to a single cached image instead of being rebuilt as live CoreText content in all 90 wave strips on every animation frame.
+- Fixed the wave animation clipping the top/bottom of the banner's curve at high amplitude.
 
 ### v1.6.1 — 2026-07-28
 
