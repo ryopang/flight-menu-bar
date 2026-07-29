@@ -22,6 +22,7 @@ struct FlightMapView: View {
     // MapStyle.standard automatically switches to dark map tiles in dark mode (macOS 14+) —
     // no explicit style-switching needed. We use colorScheme only for overlay/line opacities.
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var planeCoord: CLLocationCoordinate2D? {
         guard let p = position, !p.onGround else { return nil }
@@ -127,6 +128,7 @@ struct FlightMapView: View {
             .background(Color.accentColor, in: Circle())
             .shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 1)
             .rotationEffect(.degrees(heading - 90))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: heading)
     }
 
     // MARK: - Great-circle interpolation

@@ -10,6 +10,9 @@ class AppState: ObservableObject {
     @Published var departureAirport: String = ""
     @Published var flightStatus: String = ""
     @Published var statusMessage: String = "Enter a flight number to start tracking"
+    // True when statusMessage describes a failure (lookup/refresh error) rather
+    // than routine progress, so the UI can style it distinctly from noise.
+    @Published var isStatusError: Bool = false
     @Published var isTracking: Bool = false
     @Published var isLoading: Bool = false
 
@@ -79,6 +82,7 @@ class AppState: ObservableObject {
         flightNumber = normalized
         isLoading = true
         statusMessage = "Looking up \(normalized)…"
+        isStatusError = false
         UserDefaults.standard.set(normalized, forKey: Config.lastFlightNumberKey)
 
         do {
@@ -114,6 +118,7 @@ class AppState: ObservableObject {
             Task { await refreshDriving() }
         } catch {
             statusMessage = error.localizedDescription
+            isStatusError = true
         }
 
         isLoading = false
@@ -137,6 +142,7 @@ class AppState: ObservableObject {
         drivingMinutes       = nil
         trackedDepartureUTC  = nil
         statusMessage        = "Enter a flight number to start tracking"
+        isStatusError        = false
         NotificationManager.shared.cancelLeaveByNotification()
         NotificationManager.shared.cancelNotification()
         NotificationManager.shared.resetImmediateDedup()
@@ -169,6 +175,7 @@ class AppState: ObservableObject {
             delayMinutes         = computeDelay(scheduled: result.scheduledArrival, resolved: result.arrivalDate)
             hasLiveData          = result.hasLiveData
             statusMessage        = "Status: \(friendlyStatus(result.flightStatus))"
+            isStatusError        = false
 
             NotificationManager.shared.scheduleArrivalNotification(
                 flightNumber: flightNumber,
@@ -185,6 +192,7 @@ class AppState: ObservableObject {
             await refreshDriving()
         } catch {
             statusMessage = "Refresh failed — retrying in 5 min"
+            isStatusError = true
             retryTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 300 * 1_000_000_000)
                 guard !Task.isCancelled else { return }
