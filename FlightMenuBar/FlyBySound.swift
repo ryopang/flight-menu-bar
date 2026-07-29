@@ -14,6 +14,23 @@ final class FlyBySound {
     // to stretch/compress it to match a given crossing duration.
     private static let clipDuration: TimeInterval = 5.976
 
+    /// Creates a throwaway player, prepares it, and briefly plays it at
+    /// zero volume. The first `AVAudioPlayer` playback in a process pays a
+    /// real one-time cost — measured as a ~500-700ms stall on the fly-by's
+    /// first frame. `prepareToPlay()` alone (buffering/decoding) wasn't
+    /// enough to absorb it; actually starting playback once, silently, is
+    /// what's needed to engage the audio hardware output route ahead of time.
+    func warmUp() {
+        guard let url = Bundle.main.url(forResource: "airplane", withExtension: "mp3"),
+              let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        p.volume = 0
+        p.prepareToPlay()
+        p.play()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            p.stop()
+        }
+    }
+
     /// Starts playback timed to a crossing of `duration` seconds, with `planeX`
     /// called every tick to read the plane's current normalized x (0...1) for panning.
     func play(duration: TimeInterval, planeX: @escaping () -> Double) {

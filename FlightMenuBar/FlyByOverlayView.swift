@@ -13,6 +13,10 @@ struct FlyByOverlayView: View {
     let bannerText: String
     let reduceMotion: Bool
     let startTime: Date
+    // Renders fully transparent while still running every real code path
+    // (layout, image caching, TimelineView) — used to warm up NSHostingView's
+    // rendering pipeline ahead of time without a visible flash on launch.
+    let isWarmUp: Bool
 
     // Banner width and font size are measured from the actual text once at
     // init (not recomputed every frame) so the banner hugs whatever the user
@@ -21,13 +25,21 @@ struct FlyByOverlayView: View {
     private let bannerHeight: CGFloat
     private let bannerFontSize: CGFloat
 
-    init(screenSize: CGSize, sizeScale: Double, crossingDuration: Double, bannerText: String, reduceMotion: Bool, startTime: Date) {
+    // The banner's fabric (gradient + border + text) is rendered to a bitmap
+    // once, here, instead of being rebuilt as live SwiftUI/CoreText content in
+    // every one of the 90 wave strips on every animation frame. That repeated
+    // text shaping was the actual cause of the choppy horizontal motion —
+    // this makes each frame's work a cheap image blit instead.
+    private let cachedBannerImage: Image
+
+    init(screenSize: CGSize, sizeScale: Double, crossingDuration: Double, bannerText: String, reduceMotion: Bool, startTime: Date, isWarmUp: Bool = false) {
         self.screenSize = screenSize
         self.sizeScale = sizeScale
         self.crossingDuration = crossingDuration
         self.bannerText = bannerText
         self.reduceMotion = reduceMotion
         self.startTime = startTime
+        self.isWarmUp = isWarmUp
 
         let planeWidth  = screenSize.width * 0.22 * sizeScale
         let planeHeight = planeWidth * (224.0 / 726.0) // matches UnitedPlane asset aspect ratio
@@ -37,16 +49,43 @@ struct FlyByOverlayView: View {
         let measured    = Self.measuredTextWidth(bannerText, fontSize: fontSize)
         let minWidth    = planeWidth * 0.85
         let maxWidth    = screenSize.width * 0.65
+        let width       = min(max(measured + textPadding * 2, minWidth), maxWidth)
 
         self.bannerHeight   = height
         self.bannerFontSize = fontSize
-        self.bannerWidth    = min(max(measured + textPadding * 2, minWidth), maxWidth)
+        self.bannerWidth    = width
+        self.cachedBannerImage = Self.renderedBannerImage(text: bannerText, width: width, height: height, fontSize: fontSize)
     }
 
     private static func measuredTextWidth(_ text: String, fontSize: CGFloat) -> CGFloat {
         let base = NSFont.systemFont(ofSize: fontSize, weight: .bold)
         let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? base
         return (text as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    private static func renderedBannerImage(text: String, width: CGFloat, height: CGFloat, fontSize: CGFloat) -> Image {
+        let content = ZStack {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(LinearGradient(
+                    colors: [Color(red: 0.05, green: 0.24, blue: 0.66), Color(red: 0.0, green: 0.13, blue: 0.42)],
+                    startPoint: .top, endPoint: .bottom
+                ))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
+            Text(text)
+                .font(.system(size: fontSize, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.25)
+                .padding(.horizontal, 6)
+        }
+        .frame(width: width, height: height)
+
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        guard let cgImage = renderer.cgImage else {
+            return Image(systemName: "rectangle.fill")
+        }
+        return Image(decorative: cgImage, scale: renderer.scale, orientation: .up)
     }
 
     private var planeWidth: CGFloat { screenSize.width * 0.22 * sizeScale }
@@ -68,6 +107,7 @@ struct FlyByOverlayView: View {
         }
         .frame(width: screenSize.width, height: screenSize.height)
         .allowsHitTesting(false)
+        .opacity(isWarmUp ? 0 : 1)
     }
 
     // MARK: - Full crossing
@@ -151,8 +191,12 @@ struct FlyByOverlayView: View {
     // vertical strips, each a clipped window onto the same full-size content,
     // offset vertically by a sine wave whose amplitude ramps up toward the
     // free (leading) edge — so the flapping tail whips hardest while the
-    // edge nearest the plane stays comparatively still.
-    private static let waveStripCount = 22
+    // edge nearest the plane stays comparatively still. A high strip count
+    // keeps the vertical step between neighbors sub-pixel so the border reads
+    // as a smooth curve instead of a staircase, and `drawingGroup()` flattens
+    // the whole thing into one composited layer so adjacent strips don't each
+    // get their own antialiased edge (which is what caused the pixelated look).
+    private static let waveStripCount = 90
     private static let waveWavelength = 10.0
     private static let waveSpeed      = 3.2
 
@@ -161,6 +205,11 @@ struct FlyByOverlayView: View {
         let strips = Self.waveStripCount
         let stripWidth = bannerWidth / CGFloat(strips)
         let amplitude = 7.0 * sizeScale
+        // drawingGroup() rasterizes to a bitmap sized exactly to this view's
+        // frame — without headroom here, strips displaced near the max
+        // amplitude (the free edge) get their peaks/troughs clipped flat
+        // instead of tapering into the curve.
+        let verticalPadding = amplitude + 4
 
         HStack(spacing: 0) {
             ForEach(0..<strips, id: \.self) { i in
@@ -169,7 +218,8 @@ struct FlyByOverlayView: View {
                 let phase = xNorm * Self.waveWavelength - elapsed * Self.waveSpeed
                 let dy = sin(phase) * amp
 
-                bannerFabric
+                cachedBannerImage
+                    .resizable()
                     .frame(width: bannerWidth, height: bannerHeight)
                     .offset(x: -CGFloat(i) * stripWidth)
                     .frame(width: stripWidth, height: bannerHeight, alignment: .leading)
@@ -177,25 +227,10 @@ struct FlyByOverlayView: View {
                     .offset(y: dy)
             }
         }
-        .frame(width: bannerWidth, height: bannerHeight)
+        .frame(width: bannerWidth, height: bannerHeight + verticalPadding * 2)
     }
 
-    private var flatBanner: some View { bannerFabric }
-
-    private var bannerFabric: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(LinearGradient(
-                    colors: [Color(red: 0.05, green: 0.24, blue: 0.66), Color(red: 0.0, green: 0.13, blue: 0.42)],
-                    startPoint: .top, endPoint: .bottom
-                ))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
-            Text(bannerText)
-                .font(.system(size: bannerFontSize, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.25)
-                .padding(.horizontal, 6)
-        }
+    private var flatBanner: some View {
+        cachedBannerImage.resizable()
     }
 }
