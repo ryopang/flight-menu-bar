@@ -22,6 +22,8 @@ struct MenuBarView: View {
     @State private var flyBySpeed:            Double = Config.defaultFlyBySpeed
     @State private var flyByBannerTextInput:  String = Config.defaultFlyByBannerText
     @State private var isPreviewingFlyBy:     Bool   = false
+    @State private var previewAutoStopTask:   Task<Void, Never>? = nil
+    @State private var flyByCustomizeExpanded: Bool  = false
     @FocusState private var bannerTextFocused: Bool
 
     // Semantic status colors — one place to keep flight/Tesla state colors consistent.
@@ -283,19 +285,21 @@ struct MenuBarView: View {
 
     @ViewBuilder
     private var settingsView: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             Divider()
-                .padding(.bottom, 10)
 
-            // Home address
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Home Address")
+            // MARK: Trip
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Trip")
                     .font(.caption2.uppercaseSmallCaps())
                     .foregroundStyle(.tertiary)
+
                 HStack(spacing: 6) {
                     TextField(Config.homeAddress, text: $homeAddressInput)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption)
+                        .accessibilityLabel("Home address")
+                        .accessibilityHint("Used to calculate driving time to the airport")
                     if homeAddressSaved {
                         Label("Saved", systemImage: "checkmark.circle.fill")
                             .font(.caption2)
@@ -308,38 +312,32 @@ struct MenuBarView: View {
                         .disabled(homeAddressInput.trimmingCharacters(in: .whitespaces).isEmpty
                                   || homeAddressInput == Config.homeAddress)
                 }
-            }
 
-            Divider()
-                .padding(.vertical, 10)
-
-            // Leave-by lead time
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Leave-by Alert")
-                        .font(.caption2.uppercaseSmallCaps())
-                        .foregroundStyle(.tertiary)
-                    Text("\(leadTimeMinutes) min before departure")
+                HStack {
+                    Text("Leave-by alert")
                         .font(.caption)
-                }
-                Spacer()
-                Stepper("", value: $leadTimeMinutes, in: 0...30, step: 5)
-                    .labelsHidden()
-                    .onChange(of: leadTimeMinutes) { _, newVal in
-                        UserDefaults.standard.set(newVal, forKey: Config.leaveByLeadMinutesKey)
-                        if let arrival = appState.arrivalDate, let drive = appState.drivingMinutes {
-                            NotificationManager.shared.scheduleLeaveByNotification(
-                                airport: appState.arrivalAirport,
-                                terminal: appState.arrivalTerminal,
-                                arrivalDate: arrival,
-                                drivingMinutes: drive
-                            )
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(leadTimeMinutes) min")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Stepper("", value: $leadTimeMinutes, in: 0...30, step: 5)
+                        .labelsHidden()
+                        .onChange(of: leadTimeMinutes) { _, newVal in
+                            UserDefaults.standard.set(newVal, forKey: Config.leaveByLeadMinutesKey)
+                            if let arrival = appState.arrivalDate, let drive = appState.drivingMinutes {
+                                NotificationManager.shared.scheduleLeaveByNotification(
+                                    airport: appState.arrivalAirport,
+                                    terminal: appState.arrivalTerminal,
+                                    arrivalDate: arrival,
+                                    drivingMinutes: drive
+                                )
+                            }
                         }
-                    }
+                }
             }
 
             Divider()
-                .padding(.vertical, 10)
 
             flyBySettings
         }
@@ -350,61 +348,85 @@ struct MenuBarView: View {
 
     @ViewBuilder
     private var flyBySettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("Leave-By Fly-By", isOn: $flyByEnabled)
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Fly-By Alert")
                 .font(.caption2.uppercaseSmallCaps())
                 .foregroundStyle(.tertiary)
-                .toggleStyle(.checkbox)
-                .onChange(of: flyByEnabled) { _, newVal in
-                    UserDefaults.standard.set(newVal, forKey: Config.flyByEnabledKey)
-                }
 
-            if flyByEnabled {
-                Toggle("Sound", isOn: $flyBySoundEnabled)
+            HStack {
+                Toggle("Leave-By Fly-By", isOn: $flyByEnabled)
                     .font(.caption)
                     .toggleStyle(.checkbox)
-                    .onChange(of: flyBySoundEnabled) { _, newVal in
-                        UserDefaults.standard.set(newVal, forKey: Config.flyBySoundEnabledKey)
+                    .onChange(of: flyByEnabled) { _, newVal in
+                        UserDefaults.standard.set(newVal, forKey: Config.flyByEnabledKey)
                     }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text("Size").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(String(format: "%.1f×", flyBySize))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: $flyBySize, in: 0.5...2.0, step: 0.1)
-                        .onChange(of: flyBySize) { _, newVal in
-                            UserDefaults.standard.set(newVal, forKey: Config.flyBySizeKey)
-                        }
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text("Speed").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(Int(flyBySpeed))s across screen")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: $flyBySpeed, in: 4...16, step: 1)
-                        .onChange(of: flyBySpeed) { _, newVal in
-                            UserDefaults.standard.set(newVal, forKey: Config.flyBySpeedKey)
-                        }
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Banner text").font(.caption).foregroundStyle(.secondary)
-                    TextField("Banner text", text: $flyByBannerTextInput)
-                        .textFieldStyle(.roundedBorder)
+                Spacer()
+                if flyByEnabled {
+                    Toggle("Sound", isOn: $flyBySoundEnabled)
                         .font(.caption)
-                        .focused($bannerTextFocused)
-                        .onSubmit { saveBannerText() }
-                        .onChange(of: bannerTextFocused) { wasFocused, isFocused in
-                            if wasFocused, !isFocused { saveBannerText() }
+                        .toggleStyle(.checkbox)
+                        .onChange(of: flyBySoundEnabled) { _, newVal in
+                            UserDefaults.standard.set(newVal, forKey: Config.flyBySoundEnabledKey)
                         }
+                }
+            }
+
+            if flyByEnabled {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { flyByCustomizeExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Customize")
+                        Image(systemName: flyByCustomizeExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption2)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .contentShape(Rectangle())
+
+                if flyByCustomizeExpanded {
+                    HStack(alignment: .top, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text("Size").font(.caption2).foregroundStyle(.secondary)
+                                Spacer()
+                                Text(String(format: "%.1f×", flyBySize))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: $flyBySize, in: 0.5...2.0, step: 0.1)
+                                .onChange(of: flyBySize) { _, newVal in
+                                    UserDefaults.standard.set(newVal, forKey: Config.flyBySizeKey)
+                                }
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text("Speed").font(.caption2).foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(Int(flyBySpeed))s")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Slider(value: $flyBySpeed, in: 4...16, step: 1)
+                                .onChange(of: flyBySpeed) { _, newVal in
+                                    UserDefaults.standard.set(newVal, forKey: Config.flyBySpeedKey)
+                                }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Banner text").font(.caption2).foregroundStyle(.secondary)
+                        TextField("Banner text", text: $flyByBannerTextInput)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
+                            .focused($bannerTextFocused)
+                            .onSubmit { saveBannerText() }
+                            .onChange(of: bannerTextFocused) { wasFocused, isFocused in
+                                if wasFocused, !isFocused { saveBannerText() }
+                            }
+                    }
                 }
 
                 HStack {
@@ -413,17 +435,14 @@ struct MenuBarView: View {
                         previewFlyBy()
                     } label: {
                         if isPreviewingFlyBy {
-                            HStack(spacing: 4) {
-                                ProgressView().controlSize(.mini)
-                                Text("Flying…")
-                            }
+                            Label("Stop", systemImage: "stop.fill")
                         } else {
                             Label("Preview", systemImage: "airplane")
                         }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(isPreviewingFlyBy)
+                    .tint(isPreviewingFlyBy ? StatusColor.error : nil)
                 }
             }
         }
@@ -641,11 +660,20 @@ struct MenuBarView: View {
     }
 
     private func previewFlyBy() {
+        if isPreviewingFlyBy {
+            previewAutoStopTask?.cancel()
+            previewAutoStopTask = nil
+            FlyByOverlay.shared.dismiss()
+            isPreviewingFlyBy = false
+            return
+        }
+
         saveBannerText()
         isPreviewingFlyBy = true
         FlyByOverlay.shared.show(bannerText: flyByBannerTextInput)
-        Task {
+        previewAutoStopTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(flyBySpeed * 1_000_000_000) + 1_000_000_000)
+            guard !Task.isCancelled else { return }
             isPreviewingFlyBy = false
         }
     }

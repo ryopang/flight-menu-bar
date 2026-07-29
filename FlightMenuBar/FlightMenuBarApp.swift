@@ -12,6 +12,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             forEventClass: 0x4755524C, // kInternetEventClass 'GURL'
             andEventID:    0x4755524C  // kAEGetURL            'GURL'
         )
+
+        // Registering the fly-by overlay's all-Spaces panel with WindowServer
+        // costs several hundred ms; pay that once here, silently, instead of
+        // live during the first real fly-by (leave-by alert or Preview).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            FlyByOverlay.shared.warmUp()
+        }
     }
 
     @objc func handleGetURL(_ event: NSAppleEventDescriptor, replyEvent: NSAppleEventDescriptor) {
