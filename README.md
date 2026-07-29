@@ -20,6 +20,7 @@ A macOS menu bar app that tracks a live flight and automatically sends GPS navig
 - **Tesla navigation** — sends GPS coordinates of the arrival terminal directly to your Tesla at leave-by time via the Fleet API signed-command protocol
 - **Manual Tesla nav button** — tap the ⚡ bolt icon next to the leave-by time to send navigation immediately, without waiting for the auto-trigger
 - **Tesla setup wizard** — in-app OAuth login, virtual key generation and hosting, partner registration, and key-add flow
+- **Leave-by fly-by alert** — a United jet tows a rippling, customizable banner across the screen at leave-by time, with a synced flyby sound. Click-through and impossible to miss. Toggle it, adjust size/speed, edit the banner text, and preview it any time via the ⚙ Settings panel.
 - **Auto-stop after landing** — tracking automatically stops 15 minutes after the flight lands; no manual cleanup needed
 - **Menu bar countdown** — shows `✈ 2h 14m` in the menu bar with colour coding (green = on time, orange = delayed, red = >1h late)
 - **Launch at Login** — one checkbox to enable, powered by `SMAppService`
@@ -158,6 +159,12 @@ In the app's Tesla setup wizard:
 |---|---|
 | **Home Address** | The address used for driving time calculations. Enter a new address and tap Save — takes effect immediately. |
 | **Leave-by Notification** | How many minutes before your leave-by time to notify you (0 – 30 min, 5-min steps). Default: 15 min. |
+| **Leave-By Fly-By** | Toggle the on-screen fly-by alert on/off. Default: on. |
+| **Sound** | Toggle the flyby sound effect. Default: on. |
+| **Size** | Scale of the plane and banner (0.5× – 2.0×). Default: 1.0×. |
+| **Speed** | Seconds to cross the screen (4 – 16 s). Default: 9 s. |
+| **Banner text** | The text towed behind the plane. Default: `Time to pick up 太太🐷 !!` |
+| **Preview** | Plays the fly-by immediately with the current settings, so you can check it without waiting for leave-by time. |
 
 ---
 
@@ -177,7 +184,11 @@ In the app's Tesla setup wizard:
 | `KeyManager.swift` | P-256 key generation and Keychain storage |
 | `FlightMapView.swift` | MapKit great-circle route with live aircraft position |
 | `MenuBarView.swift` | Main SwiftUI popover UI, settings panel, Tesla setup wizard |
-| `Config.swift` | API keys, UserDefaults keys, computed helpers for `homeAddress` and `leaveByLeadMinutes` |
+| `Config.swift` | API keys, UserDefaults keys, computed helpers for `homeAddress`, `leaveByLeadMinutes`, and the fly-by settings |
+| `FlyByOverlayWindow.swift` | Borderless, click-through `NSPanel` that hosts the fly-by animation above all Spaces and full-screen apps |
+| `FlyByOverlayView.swift` | SwiftUI content for the fly-by: plane, tow line, and rippling banner |
+| `FlyByMotion.swift` | Pure elapsed-time motion math shared by the view (drawing) and the sound (panning) |
+| `FlyBySound.swift` | `AVAudioPlayer` wrapper for the flyby clip — rate-matched to the crossing speed, panned to the plane's position |
 
 ---
 
@@ -190,6 +201,11 @@ In the app's Tesla setup wizard:
 ---
 
 ## Changelog
+
+### v1.7.0 — 2026-07-28
+
+- **Leave-by fly-by alert** — at leave-by time, a United jet flies across the active screen towing a rippling banner, with a synced flyby sound, on a click-through `NSPanel` that floats above every Space and full-screen app. Skipped if the alert would fire more than 10 minutes late (e.g. the Mac was asleep) — the existing Bark push remains the fallback in that case. Respects Reduce Motion (static cross-fade instead of the crossing animation).
+- New Settings controls: on/off toggle, sound toggle, size (0.5×–2.0×), speed (4–16 s crossing), editable banner text, and a Preview button that plays the alert on demand.
 
 ### v1.6.1 — 2026-07-28
 
@@ -235,6 +251,10 @@ In the app's Tesla setup wizard:
 - Initial release: flight tracking, live map, driving time, leave-by alarm, Tesla navigation, Bark push, Launch at Login.
 
 ---
+
+## Credits
+
+The United 767 illustration used in the fly-by alert is by [PilotDecals](https://www.redbubble.com/people/PilotDecal).
 
 ## License
 

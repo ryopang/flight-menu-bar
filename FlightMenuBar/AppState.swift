@@ -237,6 +237,12 @@ class AppState: ObservableObject {
                 leaveByTask = Task { [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                     guard !Task.isCancelled, self?.isTracking == true else { return }
+                    // Skip a fly-by that's woken up long after leave-by time (e.g. the
+                    // Mac was asleep) — the Bark push to the iPhone is the real
+                    // safety net in that case; a stale on-screen plane isn't useful.
+                    if Config.flyByEnabled, arrival.timeIntervalSinceNow > -600 {
+                        FlyByOverlay.shared.show()
+                    }
                     await BarkService.send(title: "🚗 Time to leave for \(airport)", body: body)
                     await TeslaService.shared.sendNavigation(airport: airport, terminal: terminal)
                 }
