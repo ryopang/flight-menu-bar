@@ -9,10 +9,21 @@ struct MenuBarView: View {
     @State private var showTeslaSetup: Bool   = false
     @State private var showSettings:   Bool   = false
     @State private var isSendingNav:   Bool   = false
+    @State private var homeAddressSaved:      Bool = false
+    @State private var showDisconnectConfirm: Bool = false
     // Settings state
     @State private var homeAddressInput: String = ""
     @State private var leadTimeMinutes:  Int    = Config.defaultLeaveByLeadMin
     @FocusState private var fieldFocused: Bool
+
+    // Semantic status colors — one place to keep flight/Tesla state colors consistent.
+    private enum StatusColor {
+        static let success:  Color = .green    // on time, connected, completed
+        static let info:     Color = .blue     // scheduled, departed, informational
+        static let warning:  Color = .orange   // delayed (minor), boarding, needs setup
+        static let error:    Color = .red      // delayed (severe), cancelled, failures
+        static let inactive: Color = .gray     // landed/arrived
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -44,7 +55,7 @@ struct MenuBarView: View {
         HStack(spacing: 8) {
             Image(systemName: "airplane")
                 .foregroundStyle(.blue)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.body.weight(.semibold))
             Text("Flight Tracker")
                 .font(.headline)
             Spacer()
@@ -60,7 +71,7 @@ struct MenuBarView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(appState.flightNumber)
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.title2.weight(.bold))
                     if !appState.departureAirport.isEmpty, !appState.arrivalAirport.isEmpty {
                         Text("\(appState.departureAirport) → \(appState.arrivalAirport)")
                             .font(.caption)
@@ -79,24 +90,24 @@ struct MenuBarView: View {
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                     Text(arrival.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 28, weight: .bold))
+                        .font(.title.weight(.bold))
                         .foregroundStyle(.primary)
                     // Countdown + status on one line
                     HStack(spacing: 6) {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(Self.countdownString(to: arrival, now: context.date))
-                                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                .font(.system(.footnote, design: .monospaced).weight(.medium))
                                 .foregroundStyle(Self.countdownColor(to: arrival, now: context.date))
                         }
                         if appState.scheduledArrivalDate != nil {
                             if let delay = appState.delayMinutes, delay > 0 {
                                 Text("· +\(delay) min")
                                     .font(.caption)
-                                    .foregroundStyle(delay >= 60 ? .red : .orange)
+                                    .foregroundStyle(delay >= 60 ? StatusColor.error : StatusColor.warning)
                             } else if appState.hasLiveData {
                                 Text("· On time")
                                     .font(.caption)
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(StatusColor.success)
                             } else {
                                 Text("· Scheduled")
                                     .font(.caption)
@@ -135,8 +146,11 @@ struct MenuBarView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .padding(4)
+                                .contentShape(Rectangle())
                                 .disabled(isSendingNav)
                                 .help("Send navigation to Tesla now")
+                                .accessibilityLabel("Send navigation to Tesla now")
                             }
                         }
                     }
@@ -157,10 +171,7 @@ struct MenuBarView: View {
             }
 
             HStack {
-                Text(appState.statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                statusLine(defaultColor: .tertiary)
                 Spacer()
                 Button("Stop") {
                     appState.stopTracking()
@@ -178,9 +189,7 @@ struct MenuBarView: View {
 
     private var inputView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(appState.statusMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            statusLine(defaultColor: .secondary)
 
             HStack(spacing: 8) {
                 TextField("e.g. AA123, UA456", text: $inputFlight)
@@ -243,7 +252,10 @@ struct MenuBarView: View {
                         .foregroundStyle(showSettings ? .blue : .secondary)
                 }
                 .buttonStyle(.plain)
+                .padding(4)
+                .contentShape(Rectangle())
                 .help("Settings")
+                .accessibilityLabel("Settings")
                 Button("Quit") { NSApplication.shared.terminate(nil) }
                     .buttonStyle(.plain)
                     .font(.caption)
@@ -271,6 +283,12 @@ struct MenuBarView: View {
                     TextField(Config.homeAddress, text: $homeAddressInput)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption)
+                    if homeAddressSaved {
+                        Label("Saved", systemImage: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(StatusColor.success)
+                            .transition(.opacity)
+                    }
                     Button("Save") { saveHomeAddress() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -327,24 +345,34 @@ struct MenuBarView: View {
                 if let pct = teslaService.batteryLevel {
                     Text("\(pct)%")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(pct < 20 ? .red : pct < 40 ? .orange : .secondary)
+                        .foregroundStyle(pct < 20 ? StatusColor.error : pct < 40 ? StatusColor.warning : .secondary)
                 }
                 Spacer()
-                Button("Disconnect") { teslaService.disconnect() }
-                    .buttonStyle(.plain).font(.caption).foregroundStyle(.red.opacity(0.8))
+                Button("Disconnect") { showDisconnectConfirm = true }
+                    .buttonStyle(.plain).font(.caption).foregroundStyle(StatusColor.error.opacity(0.8))
             } else if teslaService.isConnected && !teslaService.hasVirtualKey {
-                Text("Tesla — virtual key needed").font(.caption).foregroundStyle(.orange)
+                Text("Tesla — virtual key needed").font(.caption).foregroundStyle(StatusColor.warning)
                 Spacer()
                 Button("Setup") { showTeslaSetup = true; showSettings = false }
                     .buttonStyle(.plain).font(.caption).foregroundStyle(.blue)
             } else {
                 Text(teslaService.lastError ?? "Tesla not connected")
                     .font(.caption)
-                    .foregroundStyle(teslaService.lastError != nil ? .red.opacity(0.8) : .secondary)
+                    .foregroundStyle(teslaService.lastError != nil ? StatusColor.error.opacity(0.8) : .secondary)
                 Spacer()
                 Button("Setup") { showTeslaSetup = true; showSettings = false }
                     .buttonStyle(.plain).font(.caption).foregroundStyle(.blue)
             }
+        }
+        .confirmationDialog(
+            "Disconnect Tesla?",
+            isPresented: $showDisconnectConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Disconnect", role: .destructive) { teslaService.disconnect() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You'll need to sign in and re-add the virtual key to resume automatic navigation.")
         }
     }
 
@@ -353,8 +381,8 @@ struct MenuBarView: View {
         return "bolt.car"
     }
     private var teslaIconColor: Color {
-        if teslaService.isConnected && teslaService.hasVirtualKey { return .green }
-        if teslaService.isConnected { return .orange }
+        if teslaService.isConnected && teslaService.hasVirtualKey { return StatusColor.success }
+        if teslaService.isConnected { return StatusColor.warning }
         return .secondary
     }
 
@@ -366,7 +394,16 @@ struct MenuBarView: View {
             HStack {
                 Text("Tesla Setup").font(.caption.bold())
                 Spacer()
-                Button("✕") { showTeslaSetup = false }.buttonStyle(.plain).font(.caption)
+                Button {
+                    showTeslaSetup = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption)
+                }
+                .buttonStyle(.plain)
+                .padding(4)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Close Tesla setup")
             }
 
             if !teslaService.isConnected {
@@ -375,7 +412,9 @@ struct MenuBarView: View {
                         .buttonStyle(.bordered).controlSize(.small)
                 }
             } else {
-                Text("✓ Tesla account connected").font(.caption).foregroundStyle(.green)
+                Label("Tesla account connected", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(StatusColor.success)
             }
 
             setupStep(number: "2", title: "Host your public key on Vercel") {
@@ -385,16 +424,18 @@ struct MenuBarView: View {
                     Text("Save to your Vercel repo at:")
                         .font(.caption2).foregroundStyle(.secondary)
                     Text("public/.well-known/appspecific/com.tesla.3p.public-key.pem")
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                     HStack(alignment: .top, spacing: 4) {
-                        Text(pem)
-                            .font(.system(size: 8, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .lineLimit(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ScrollView {
+                            Text(pem)
+                                .font(.system(.footnote, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 90)
                         Button {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(pem, forType: .string)
@@ -403,8 +444,11 @@ struct MenuBarView: View {
                                 .font(.caption2)
                         }
                         .buttonStyle(.plain)
+                        .padding(4)
+                        .contentShape(Rectangle())
                         .foregroundStyle(.secondary)
                         .help("Copy PEM to clipboard")
+                        .accessibilityLabel("Copy PEM to clipboard")
                     }
                     .padding(6)
                     .background(Color.secondary.opacity(0.08))
@@ -433,16 +477,20 @@ struct MenuBarView: View {
                 Text("Tap 'Add' in the Tesla app when prompted.")
                     .font(.caption2).foregroundStyle(.secondary)
                 if let err = teslaService.lastError {
-                    Text(err).font(.caption2).foregroundStyle(.red)
+                    Text(err).font(.caption2).foregroundStyle(StatusColor.error)
                 }
                 if !teslaService.hasVirtualKey {
-                    Button("I've added the key ✓") {
+                    Button {
                         teslaService.markVirtualKeyAdded()
                         showTeslaSetup = false
+                    } label: {
+                        Label("I've added the key", systemImage: "checkmark")
                     }
                     .buttonStyle(.borderedProminent).controlSize(.small)
                 } else {
-                    Text("✓ Virtual key added").font(.caption2).foregroundStyle(.green)
+                    Label("Virtual key added", systemImage: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(StatusColor.success)
                 }
             }
         }
@@ -455,9 +503,9 @@ struct MenuBarView: View {
             HStack(spacing: 4) {
                 Text(number)
                     .font(.caption2.bold())
-                    .frame(width: 14, height: 14)
-                    .background(Color.accentColor.opacity(0.2))
-                    .clipShape(Circle())
+                    .frame(minWidth: 14, minHeight: 14)
+                    .padding(2)
+                    .background(Color.accentColor.opacity(0.2), in: Circle())
                 Text(title).font(.caption.bold())
             }
             content()
@@ -475,6 +523,11 @@ struct MenuBarView: View {
         // Re-fetch driving time with the new address if currently tracking
         if appState.isTracking {
             Task { await appState.refreshDriving() }
+        }
+        withAnimation { homeAddressSaved = true }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            withAnimation { homeAddressSaved = false }
         }
     }
 
@@ -505,18 +558,36 @@ struct MenuBarView: View {
 
     private var statusStyle: (Color, String) {
         switch appState.flightStatus.lowercased() {
-        case "enroute", "en route":  return (.green,  "En Route")
-        case "departed":             return (.blue,   "Departed")
-        case "expected", "scheduled":return (.blue,   "Scheduled")
-        case "boarding":             return (.orange, "Boarding")
-        case "gateclosed":           return (.orange, "Gate Closed")
-        case "delayed":              return (.red,    "Delayed")
-        case "approaching":          return (.green,  "Approaching")
-        case "landed", "arrived":    return (.gray,   "Arrived")
-        case "canceled", "cancelled":return (.red,    "Cancelled")
-        case "diverted":             return (.red,    "Diverted")
+        case "enroute", "en route":  return (StatusColor.success,  "En Route")
+        case "departed":             return (StatusColor.info,     "Departed")
+        case "expected", "scheduled":return (StatusColor.info,     "Scheduled")
+        case "boarding":             return (StatusColor.warning,  "Boarding")
+        case "gateclosed":           return (StatusColor.warning,  "Gate Closed")
+        case "delayed":              return (StatusColor.error,    "Delayed")
+        case "approaching":          return (StatusColor.success,  "Approaching")
+        case "landed", "arrived":    return (StatusColor.inactive, "Arrived")
+        case "canceled", "cancelled":return (StatusColor.error,    "Cancelled")
+        case "diverted":             return (StatusColor.error,    "Diverted")
         default:
             return (.secondary, appState.flightStatus.isEmpty ? "Unknown" : appState.flightStatus)
+        }
+    }
+
+    // Shared status line: shown in both the input view and the tracking-view
+    // footer. Renders errors with a warning icon + red text instead of the
+    // same neutral gray as routine progress messages (color-not-only).
+    @ViewBuilder
+    private func statusLine<S: ShapeStyle>(defaultColor: S) -> some View {
+        HStack(spacing: 4) {
+            if appState.isStatusError {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(StatusColor.error)
+            }
+            Text(appState.statusMessage)
+                .font(.caption)
+                .foregroundStyle(appState.isStatusError ? AnyShapeStyle(StatusColor.error) : AnyShapeStyle(defaultColor))
+                .lineLimit(1)
         }
     }
 
@@ -533,7 +604,7 @@ struct MenuBarView: View {
     private static func countdownColor(to arrival: Date, now: Date) -> Color {
         let r = arrival.timeIntervalSince(now)
         if r <= 0    { return .secondary }
-        if r < 3_600 { return .orange }
+        if r < 3_600 { return StatusColor.warning }
         return .primary
     }
 
