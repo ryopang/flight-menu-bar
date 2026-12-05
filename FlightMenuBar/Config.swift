@@ -50,6 +50,7 @@ enum Config {
     static let teslaKeyServerDomain = Secrets.teslaKeyServerDomain
 
     // Tesla UserDefaults keys
+    // Legacy: OAuth tokens moved to the Keychain (TeslaTokenStore); these keys are read once to migrate.
     static let teslaAccessTokenKey       = "tesla.accessToken"
     static let teslaRefreshTokenKey      = "tesla.refreshToken"
     static let teslaTokenExpiryKey       = "tesla.tokenExpiry"
