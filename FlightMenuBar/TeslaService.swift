@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CoreLocation
+import Security
 
 /// Manages Tesla Fleet API: OAuth, virtual key setup, and signed navigation commands.
 @MainActor
@@ -22,7 +23,8 @@ class TeslaService: ObservableObject {
     // MARK: - Lifecycle
 
     func restoreSession() {
-        isConnected          = UserDefaults.standard.string(forKey: Config.teslaRefreshTokenKey) != nil
+        TeslaTokenStore.migrateFromUserDefaults()
+        isConnected          = TeslaTokenStore.refreshToken != nil
         hasVirtualKey        = UserDefaults.standard.bool(forKey: Config.teslaVirtualKeyAddedKey)
         isPartnerRegistered  = UserDefaults.standard.bool(forKey: Config.teslaPartnerRegisteredKey)
         publicKeyPEM         = KeyManager.loadPrivateKey().map { KeyManager.publicKeyPEM(from: $0.publicKey) }
@@ -53,8 +55,7 @@ class TeslaService: ObservableObject {
     }
 
     func disconnect() {
-        UserDefaults.standard.removeObject(forKey: Config.teslaAccessTokenKey)
-        UserDefaults.standard.removeObject(forKey: Config.teslaRefreshTokenKey)
+        TeslaTokenStore.clear()
         UserDefaults.standard.removeObject(forKey: Config.teslaTokenExpiryKey)
         UserDefaults.standard.removeObject(forKey: Config.teslaVehicleIDKey)
         UserDefaults.standard.removeObject(forKey: Config.teslaVehicleVINKey)
@@ -274,7 +275,7 @@ class TeslaService: ObservableObject {
     }
 
     private func refreshAccessToken() async -> String? {
-        guard let rt = UserDefaults.standard.string(forKey: Config.teslaRefreshTokenKey) else {
+        guard let rt = TeslaTokenStore.refreshToken else {
             return nil
         }
         var request = URLRequest(url: URL(string: "https://auth.tesla.com/oauth2/v3/token")!)
@@ -302,15 +303,15 @@ class TeslaService: ObservableObject {
         let expiry = UserDefaults.standard.double(forKey: Config.teslaTokenExpiryKey)
         let now    = Date().timeIntervalSince1970
         if expiry > 0, now < expiry - 300,
-           let token = UserDefaults.standard.string(forKey: Config.teslaAccessTokenKey) {
+           let token = TeslaTokenStore.accessToken {
             return token
         }
         return await refreshAccessToken()
     }
 
     private func saveTokens(_ r: TokenResponse) {
-        if let at = r.access_token  { UserDefaults.standard.set(at, forKey: Config.teslaAccessTokenKey) }
-        if let rt = r.refresh_token { UserDefaults.standard.set(rt, forKey: Config.teslaRefreshTokenKey) }
+        if let at = r.access_token  { TeslaTokenStore.accessToken = at }
+        if let rt = r.refresh_token { TeslaTokenStore.refreshToken = rt }
         if let ex = r.expires_in    { UserDefaults.standard.set(Date().timeIntervalSince1970 + Double(ex), forKey: Config.teslaTokenExpiryKey) }
     }
 
@@ -386,5 +387,78 @@ class TeslaService: ObservableObject {
         let id_s: String?
         let vin: String?
         let display_name: String?
+    }
+}
+
+// MARK: - Token storage
+
+/// Tesla OAuth tokens live in the Keychain, not UserDefaults: the refresh token carries the
+/// `vehicle_cmds` scope, and UserDefaults is a plain-text plist any local process can read.
+/// Items are device-only (never synced to iCloud Keychain).
+enum TeslaTokenStore {
+    private static let service = "com.personal.FlightMenuBar.teslaOAuth"
+    private static let accessAccount  = "accessToken"
+    private static let refreshAccount = "refreshToken"
+
+    static var accessToken: String? {
+        get { read(accessAccount) }
+        set { write(newValue, account: accessAccount) }
+    }
+
+    static var refreshToken: String? {
+        get { read(refreshAccount) }
+        set { write(newValue, account: refreshAccount) }
+    }
+
+    static func clear() {
+        write(nil, account: accessAccount)
+        write(nil, account: refreshAccount)
+    }
+
+    /// One-time move of tokens saved by older builds. Safe to call on every launch.
+    static func migrateFromUserDefaults() {
+        let defaults = UserDefaults.standard
+        if let at = defaults.string(forKey: Config.teslaAccessTokenKey) {
+            accessToken = at
+            if accessToken == at { defaults.removeObject(forKey: Config.teslaAccessTokenKey) }
+        }
+        if let rt = defaults.string(forKey: Config.teslaRefreshTokenKey) {
+            refreshToken = rt
+            if refreshToken == rt { defaults.removeObject(forKey: Config.teslaRefreshTokenKey) }
+        }
+    }
+
+    private static func baseQuery(_ account: String) -> [String: Any] {
+        [
+            kSecClass as String:       kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+    }
+
+    private static func read(_ account: String) -> String? {
+        var query = baseQuery(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func write(_ value: String?, account: String) {
+        let query = baseQuery(account)
+        guard let value, let data = value.data(using: .utf8) else {
+            SecItemDelete(query as CFDictionary)
+            return
+        }
+        let attrs: [String: Any] = [
+            kSecValueData as String:      data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            SecItemAdd(query.merging(attrs) { $1 } as CFDictionary, nil)
+        }
     }
 }
